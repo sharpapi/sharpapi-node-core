@@ -47,6 +47,16 @@ describe('API error responses', () => {
     expect(error.details).toEqual({ code: 'UNPROCESSABLE', message: 'The file has no text to translate.' });
   });
 
+  test('an error body with `error` instead of `message` still gives its reason', async () => {
+    axios.get.mockRejectedValueOnce(httpError(400, { error: 'The URL could not be reached.' }));
+    const service = new SharpApiCoreService('key');
+    service.throttleRequests = false;
+
+    const error = await service.makeRequest('GET', '/utilities/scrape_url', { url: 'https://x' }).catch((e) => e);
+
+    expect(error.message).toBe('The URL could not be reached.');
+  });
+
   test('network errors without a response are rethrown unchanged', async () => {
     const networkError = new Error('socket hang up');
     axios.post.mockRejectedValueOnce(networkError);

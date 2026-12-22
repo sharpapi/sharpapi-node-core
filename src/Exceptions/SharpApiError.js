@@ -32,7 +32,8 @@ class SharpApiError extends Error {
   static fromHttpError(axiosError) {
     const { status, data } = axiosError.response;
     const details = data && typeof data === 'object' ? data : null;
-    const error = new SharpApiError(details?.message || axiosError.message, status, details);
+    // Most endpoints put the reason in `message`; a few (e.g. the URL scraper) use `error`.
+    const error = new SharpApiError(details?.message || details?.error || axiosError.message, status, details);
     error.response = axiosError.response;
     error.cause = axiosError;
     return error;
