@@ -43,14 +43,16 @@ class SharpApiJob {
    * Returns job result as a prettified JSON string
    */
   getResultJson() {
-    return this.result ? JSON.stringify(this.result, null, 2) : null;
+    const result = this.getResultObject();
+    return result ? JSON.stringify(result, null, 2) : null;
   }
 
   /**
-   * Returns job result contents as JavaScript object
+   * Returns job result contents as JavaScript object.
+   * The API sends the result as a JSON string on the default status URL; it is decoded here.
    */
   getResultObject() {
-    return this.result;
+    return typeof this.result === 'string' ? JSON.parse(this.result) : this.result;
   }
 }
 

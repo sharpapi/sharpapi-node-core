@@ -8,6 +8,7 @@ const { SharpApiSubscriptionInfo } = require('./Dto/SharpApiSubscriptionInfo');
 const { SharpApiJobStatusEnum } = require('./Enums/SharpApiJobStatusEnum');
 const { SlidingWindowRateLimiter } = require('./SlidingWindowRateLimiter');
 const { SharpApiError } = require('./Exceptions/SharpApiError');
+const { version } = require('../package.json');
 
 /**
  * Core Service for SharpAPI.com with shared functionality.
@@ -23,7 +24,7 @@ class SharpApiCoreService {
    * @param {string} [apiBaseUrl] - The base URL for the API.
    * @param {string} [userAgent] - Custom User-Agent string.
    */
-  constructor(apiKey, apiBaseUrl = 'https://sharpapi.com/api/v1', userAgent = 'SharpAPINodeClient/1.3.0') {
+  constructor(apiKey, apiBaseUrl = 'https://sharpapi.com/api/v1', userAgent = `SharpAPINodeClient/${version}`) {
     if (!apiKey) {
       throw new Error('API key is required.');
     }
@@ -137,11 +138,11 @@ class SharpApiCoreService {
           continue;
         }
 
-        throw error;
+        throw error.response ? SharpApiError.fromHttpError(error) : error;
       }
     }
 
-    throw lastError;
+    throw lastError.response ? SharpApiError.fromHttpError(lastError) : lastError;
   }
 
   // ──────────────────────────── Request Methods ───────────────────────────
@@ -172,12 +173,17 @@ class SharpApiCoreService {
         await this.rateLimiter.waitIfNeeded();
       }
 
-      const response = await axios.post(fullUrl, formData, {
-        headers: {
-          ...headers,
-          ...formData.getHeaders(),
-        },
-      });
+      let response;
+      try {
+        response = await axios.post(fullUrl, formData, {
+          headers: {
+            ...headers,
+            ...formData.getHeaders(),
+          },
+        });
+      } catch (error) {
+        throw error.response ? SharpApiError.fromHttpError(error) : error;
+      }
       this.extractRateLimitHeaders(response);
       return response;
     }
@@ -209,9 +215,13 @@ class SharpApiCoreService {
   /**
    * Poll for job completion with adaptive intervals, 429 handling, and proactive throttling.
    *
+   * Resolves once the job has finished, whether it succeeded or failed: check
+   * `job.getStatus() === 'success'` before reading the result.
+   *
    * @param {string} statusUrl - The URL to check job status.
-   * @returns {Promise<SharpApiJob>} - The job result.
-   * @throws {SharpApiError} On timeout or unrecoverable failure.
+   * @returns {Promise<SharpApiJob>} - The finished job (status `success` or `failed`).
+   * @throws {SharpApiError} 408 when the job is still running after `apiJobStatusPollingWait`
+   *   seconds, 429 when rate limiting outlasts it, or the HTTP status of an API error.
    */
   async fetchResults(statusUrl) {
     let waitingTime = 0;
@@ -240,7 +250,7 @@ class SharpApiCoreService {
           await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000));
           continue;
         }
-        throw error;
+        throw error.response ? SharpApiError.fromHttpError(error) : error;
       }
 
       const jobStatus = response.data.data.attributes;

@@ -5,7 +5,7 @@
 ## Foundation package for all SharpAPI Node.js SDKs
 
 [![npm version](https://img.shields.io/npm/v/@sharpapi/sharpapi-node-core.svg)](https://www.npmjs.com/package/@sharpapi/sharpapi-node-core)
-[![License](https://img.shields.io/npm/l/@sharpapi/sharpapi-node-core.svg)](https://github.com/sharpapi/sharpapi-node-core/blob/master/LICENSE.md)
+[![License](https://img.shields.io/npm/l/@sharpapi/sharpapi-node-core.svg)](https://github.com/sharpapi/sharpapi-node-core/blob/master/LICENSE)
 
 **SharpAPI Node Core** is the foundational package that powers all SharpAPI Node.js SDK packages. It provides the base service class, HTTP client, job polling, rate limiting, error handling, and shared utilities used across all 30 specialized SharpAPI packages.
 
@@ -34,7 +34,7 @@ The SharpAPI Core package provides:
 - **Job Polling**: Automatic polling for asynchronous API endpoints with adaptive intervals
 - **Rate Limiting**: Two-layer rate limiting — proactive sliding window throttling + reactive 429 retry logic
 - **Rate Limit Header Tracking**: Automatic extraction of `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers
-- **Error Handling**: `SharpApiError` with HTTP status codes for timeout and rate limit errors
+- **Error Handling**: `SharpApiError` for API errors (with the API's message and details), timeouts and rate limits
 - **Type Definitions**: Enums for job statuses, languages, and voice tones
 - **DTO Classes**: Data Transfer Objects for API responses (`SharpApiJob`, `SharpApiSubscriptionInfo`)
 
@@ -106,7 +106,7 @@ const { SharpApiCoreService } = require('@sharpapi/sharpapi-node-core');
 const service = new SharpApiCoreService(
   apiKey,                                    // Required: your SharpAPI API key
   apiBaseUrl = 'https://sharpapi.com/api/v1', // Optional: API base URL
-  userAgent = 'SharpAPINodeClient/1.3.0'      // Optional: custom User-Agent
+  userAgent = 'SharpAPINodeClient/<version>'  // Optional: custom User-Agent
 );
 ```
 
@@ -143,22 +143,22 @@ limiter.adaptFromServerLimit(120); // One-way ratchet up from server header
 
 ### SharpApiError
 
-Custom error class for API and timeout errors.
+Thrown for every error response from the API, and for polling timeouts and rate limits.
 
-```javascript
-const { SharpApiError } = require('@sharpapi/sharpapi-node-core');
+| Property | Description |
+|---|---|
+| `message` | The API's error message, e.g. `"The file has no text to translate."` |
+| `statusCode` | HTTP status: `402`, `422`, `429`, `408` (polling timeout), ... |
+| `details` | The API's JSON error body, or `null` |
+| `reason` | `'insufficient_quota'` on a 402 for a job your monthly quota cannot cover, else `null` |
+| `estimatedWords`, `remainingWords` | On that 402: the words the job needs and the words you have left |
+| `response` | The underlying HTTP response, for code that reads `error.response.status` |
 
-try {
-  const job = await service.fetchResults(statusUrl);
-} catch (error) {
-  if (error instanceof SharpApiError) {
-    console.error(error.message);    // "Job polling timed out after 180s"
-    console.error(error.statusCode); // 408 (timeout) or 429 (rate limited)
-  }
-}
-```
+Network errors (no response from the API) are thrown as they are.
 
 ### Enums
+
+`SharpApiJobTypeEnum` is still exported for endpoint packages published before core 1.3, but it is deprecated: pass the endpoint path to `makeRequest()` instead.
 
 #### SharpApiJobStatusEnum
 
@@ -201,16 +201,17 @@ SharpApiVoiceTone.FORMAL
 
 #### SharpApiJob
 
-Represents a completed API job:
+Represents a finished API job:
 
 ```javascript
 const job = await service.fetchResults(statusUrl);
 
-job.getId();          // Job UUID
-job.getType();        // e.g. 'content_translate'
-job.getStatus();      // 'success' or 'failed'
-job.getResultJson();  // Prettified JSON string
-job.getResultObject(); // Raw JavaScript object
+job.getId();           // Job UUID
+job.getType();         // e.g. 'content_translate'
+job.getStatus();       // 'success' or 'failed'
+job.getResultObject(); // The result as a JavaScript object
+job.getResultJson();   // The result as a prettified JSON string
+job.result;            // The result as the API sent it (usually a JSON string)
 ```
 
 #### SharpApiSubscriptionInfo
@@ -319,7 +320,9 @@ const service = new MyCustomService(process.env.SHARP_API_KEY);
 
 const statusUrl = await service.analyzeContent('Your text here...');
 const job = await service.fetchResults(statusUrl);
-console.log(job.getResultJson());
+if (job.getStatus() === 'success') {
+  console.log(job.getResultObject());
+}
 ```
 
 All rate limiting, throttling, 429 retry, and header tracking are inherited automatically.
@@ -343,12 +346,12 @@ Convenience method for GET requests.
 
 #### `fetchResults(statusUrl)`
 
-Poll an async job until completion with adaptive intervals and 429 handling.
+Poll an async job until it finishes, with adaptive intervals and 429 handling.
 
 - `statusUrl` (string): Job status URL from `parseStatusUrl()`
 
-Returns: `Promise<SharpApiJob>`
-Throws: `SharpApiError` on timeout (408) or rate limit exhaustion (429)
+Returns: `Promise<SharpApiJob>`. It resolves when the job has finished, **whether it succeeded or failed**, so check `job.getStatus() === 'success'` before reading the result.
+Throws: `SharpApiError` with status 408 when the job is still running after `apiJobStatusPollingWait` seconds (180 by default), 429 when rate limiting outlasts it, or the HTTP status of an API error.
 
 #### `parseStatusUrl(response)`
 
@@ -379,7 +382,7 @@ Returns: `Promise<SharpApiSubscriptionInfo|null>`
 The core service uses Axios with the following defaults:
 
 - **Base URL**: `https://sharpapi.com/api/v1`
-- **User-Agent**: `SharpAPINodeClient/1.3.0`
+- **User-Agent**: `SharpAPINodeClient/<package version>`
 - **Headers**:
   - `Authorization`: `Bearer {apiKey}`
   - `Accept`: `application/json`
@@ -390,18 +393,18 @@ The core service uses Axios with the following defaults:
 const { SharpApiError } = require('@sharpapi/sharpapi-node-core');
 
 try {
+  const statusUrl = await service.analyzeContent(text);
   const job = await service.fetchResults(statusUrl);
+  if (job.getStatus() !== 'success') {
+    console.error('The job failed');
+  }
 } catch (error) {
-  if (error instanceof SharpApiError) {
-    // Timeout or rate limit error from core
-    console.error(error.message);    // Descriptive message
-    console.error(error.statusCode); // 408 or 429
-  } else if (error.response) {
-    // Other HTTP error from axios
-    console.error('Status:', error.response.status);
+  if (error instanceof SharpApiError && error.reason === 'insufficient_quota') {
+    console.error(`Needs ${error.estimatedWords} words, ${error.remainingWords} left`);
+  } else if (error instanceof SharpApiError) {
+    console.error(error.statusCode, error.message); // e.g. 422 "The file has no text to translate."
   } else {
-    // Network or other error
-    console.error('Error:', error.message);
+    console.error('Network error:', error.message);
   }
 }
 ```
@@ -411,20 +414,7 @@ try {
 ## Testing
 
 ```bash
-# Run all tests
 npm test
-
-# Tests cover:
-# - SlidingWindowRateLimiter (8 tests)
-# - SharpApiCoreService (34 tests)
-#   - Constructor & backward compatibility
-#   - Rate limit header extraction
-#   - Adaptive polling intervals
-#   - 429 retry logic
-#   - fetchResults polling, timeout, and radix fix
-#   - ping/quota throttle bypass
-#   - Getter/setter round-trips
-#   - State serialization
 ```
 
 ---
@@ -444,7 +434,7 @@ All 30 specialized SharpAPI Node.js packages depend on this core package:
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE.md](LICENSE.md) file for details.
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
 
 ---
 

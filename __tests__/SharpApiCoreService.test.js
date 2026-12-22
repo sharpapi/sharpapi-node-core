@@ -39,9 +39,9 @@ describe('SharpApiCoreService', () => {
     expect(svc.requestsPerMinute).toBe(60);
   });
 
-  test('user agent reflects v1.3.0', () => {
+  test('user agent carries the package version', () => {
     const svc = new SharpApiCoreService(API_KEY);
-    expect(svc.userAgent).toContain('1.3.0');
+    expect(svc.userAgent).toBe(`SharpAPINodeClient/${require('../package.json').version}`);
   });
 
   // ───────────── Backward Compatibility ─────────────
@@ -183,7 +183,11 @@ describe('SharpApiCoreService', () => {
       });
 
       // Set up the expectation before advancing timers to avoid unhandled rejection
-      const expectation = expect(promise).rejects.toEqual(error429);
+      const expectation = expect(promise).rejects.toMatchObject({
+        name: 'SharpApiError',
+        statusCode: 429,
+        response: error429.response,
+      });
 
       // Advance past the retry-after for the first retry
       await jest.advanceTimersByTimeAsync(5000);
@@ -204,7 +208,7 @@ describe('SharpApiCoreService', () => {
         svc.executeWithRateLimitRetry('GET', 'http://test.com/api', {
           headers: svc.getHeaders(),
         })
-      ).rejects.toEqual(error500);
+      ).rejects.toMatchObject({ name: 'SharpApiError', statusCode: 500, response: error500.response });
       expect(axios.get).toHaveBeenCalledTimes(1);
     });
   });
