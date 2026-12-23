@@ -9,6 +9,8 @@
 
 **SharpAPI Node Core** is the foundational package that powers all SharpAPI Node.js SDK packages. It provides the base service class, HTTP client, job polling, rate limiting, error handling, and shared utilities used across all 30 specialized SharpAPI packages.
 
+Learn more about [all SharpAPI APIs](https://sharpapi.com/en/catalog) on SharpAPI.com.
+
 ---
 
 ## Table of Contents
@@ -429,6 +431,12 @@ All 30 specialized SharpAPI Node.js packages depend on this core package:
 - [@sharpapi/sharpapi-node-parse-resume](https://www.npmjs.com/package/@sharpapi/sharpapi-node-parse-resume)
 - [@sharpapi/sharpapi-node-product-categories](https://www.npmjs.com/package/@sharpapi/sharpapi-node-product-categories)
 - [... and 25 more specialized packages](https://www.npmjs.com/search?q=%40sharpapi)
+
+Related APIs on SharpAPI.com:
+
+- [Advanced Text Translator API](https://sharpapi.com/en/catalog/ai/content-marketing-automation/advanced-text-translator)
+- [Resume/CV Parsing API](https://sharpapi.com/en/catalog/ai/hr-tech/resume-cv-parsing)
+- [Invoice Parsing API](https://sharpapi.com/en/catalog/ai/accounting-finance/invoice-parser)
 
 ---
 
